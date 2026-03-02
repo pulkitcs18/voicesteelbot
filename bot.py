@@ -1,4 +1,6 @@
-# Steel Trading Voice Bot — FIXED VERSION
+# Steel Trading Voice Bot — Twilio Version (Engineer Fixed)
+# pip install fastapi uvicorn anthropic httpx websockets twilio python-dotenv gspread google-auth
+
 import os
 import json
 import asyncio
@@ -13,7 +15,7 @@ from dotenv import load_dotenv
 try:
     import audioop
 except ImportError:
-    import audioop_lts as audioop 
+    import audioop_lts as audioop
 
 load_dotenv()
 
@@ -21,7 +23,7 @@ load_dotenv()
 REQUIRED_ENV = [
     "ANTHROPIC_API_KEY", "SARVAM_API_KEY",
     "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN",
-    "TWILIO_PHONE_NUMBER", "TWILIO_WHATSAPP_NUMBER", 
+    "TWILIO_PHONE_NUMBER", "TWILIO_WHATSAPP_NUMBER",
     "GOOGLE_SHEET_ID", "DAD_PHONE", "SERVER_URL"
 ]
 missing = [k for k in REQUIRED_ENV if not os.getenv(k)]
@@ -96,6 +98,7 @@ def get_rates():
             "Billet 100x100": {"nd": 29500, "5d": 29900}
         }
 
+
 def relevant_rates(text, all_rates):
     kw = {
         "tmt": "TMT", "sariya": "TMT", "billet": "Billet",
@@ -106,8 +109,9 @@ def relevant_rates(text, all_rates):
          if any(p.lower() in k.lower() for kw2, p in kw.items() if kw2 in t)}
     return r or all_rates
 
+
 # ============================================================
-# ASYNC SARVAM STT 
+# ASYNC SARVAM STT
 # ============================================================
 
 async def sarvam_stt_async(audio_chunks: list) -> str:
@@ -128,7 +132,6 @@ async def sarvam_stt_async(audio_chunks: list) -> str:
             wf.writeframes(pcm_data)
         buf.seek(0)
 
-        # FIXED: Using httpx for async non-blocking HTTP request
         async with httpx.AsyncClient() as http_client:
             resp = await http_client.post(
                 "https://api.sarvam.ai/speech-to-text",
@@ -145,13 +148,15 @@ async def sarvam_stt_async(audio_chunks: list) -> str:
         print(f"⚠️ STT exception: {e}")
         return ""
 
+
 # ============================================================
-# ASYNC SARVAM TTS 
+# ASYNC SARVAM TTS
 # ============================================================
 
 def _silent_audio() -> bytes:
     silence_pcm = b"\x00" * 8000 * 2
     return audioop.lin2ulaw(silence_pcm, 2)
+
 
 async def sarvam_tts_async(text: str) -> bytes:
     if not text.strip():
@@ -184,6 +189,7 @@ async def sarvam_tts_async(text: str) -> bytes:
 
     return _silent_audio()
 
+
 # ============================================================
 # ASYNC CLAUDE
 # ============================================================
@@ -191,6 +197,7 @@ async def sarvam_tts_async(text: str) -> bytes:
 def is_negotiation(text: str) -> bool:
     triggers = ["kam karo", "discount", "nahi ho", "thoda", "aur kam", "zyada"]
     return any(t in text.lower() for t in triggers)
+
 
 async def get_reply_async(call_sid: str, user_text: str) -> tuple[str, bool]:
     session = sessions.setdefault(call_sid, {"history": [], "turns": 0})
@@ -203,7 +210,6 @@ async def get_reply_async(call_sid: str, user_text: str) -> tuple[str, bool]:
     model = "claude-sonnet-4-6" if is_negotiation(user_text) else "claude-haiku-4-5-20251001"
 
     try:
-        # FIXED: Await the async Anthropic client
         resp = await client.messages.create(
             model=model, max_tokens=80,
             system=system, messages=history
@@ -222,6 +228,7 @@ async def get_reply_async(call_sid: str, user_text: str) -> tuple[str, bool]:
 
     escalate = "5 min mein call" in reply or session["turns"] >= 8
     return reply, escalate
+
 
 # ============================================================
 # TWILIO WEBHOOK
@@ -242,8 +249,9 @@ async def incoming_call(request: Request):
 </Response>"""
     return Response(content=twiml, media_type="application/xml")
 
+
 # ============================================================
-# HANGUP & WHATSAPP ALERT (Sync wrappers for ThreadPool)
+# HANGUP
 # ============================================================
 
 def hangup_call(call_sid: str):
@@ -254,6 +262,11 @@ def hangup_call(call_sid: str):
         print(f"📴 Hung up: {call_sid}")
     except Exception as e:
         print(f"⚠️ Hangup error (non-critical): {e}")
+
+
+# ============================================================
+# WHATSAPP ALERT
+# ============================================================
 
 def send_whatsapp_alert(call_sid: str, trigger: str):
     try:
@@ -267,8 +280,7 @@ def send_whatsapp_alert(call_sid: str, trigger: str):
         from twilio.rest import Client as TwilioClient
         twilio = TwilioClient(os.getenv("TWILIO_ACCOUNT_SID"), os.getenv("TWILIO_AUTH_TOKEN"))
         twilio.messages.create(
-            # FIXED: Uses your configured env var rather than hardcoded value
-            from_=f"whatsapp:{os.getenv('TWILIO_WHATSAPP_NUMBER')}",  
+            from_=f"whatsapp:{os.getenv('TWILIO_WHATSAPP_NUMBER')}",
             to=f"whatsapp:{os.getenv('DAD_PHONE')}",
             body=(
                 f"📞 *Bot Escalation*\n"
@@ -280,6 +292,7 @@ def send_whatsapp_alert(call_sid: str, trigger: str):
         print(f"✅ WhatsApp alert sent")
     except Exception as e:
         print(f"⚠️ WhatsApp alert failed (non-critical): {e}")
+
 
 # ============================================================
 # WEBSOCKET HANDLER
@@ -293,9 +306,7 @@ async def audio_stream(websocket: WebSocket, call_sid: str):
     audio_buffer = []
     silence_counter = 0
     stream_sid = None
-    loop = asyncio.get_running_loop() 
-    
-    # FIXED: State flag to prevent background noise from piling up while bot "thinks"
+    loop = asyncio.get_running_loop()
     is_processing = False
 
     print(f"📞 Call connected: {call_sid}")
@@ -307,7 +318,6 @@ async def audio_stream(websocket: WebSocket, call_sid: str):
 
             if event == "start":
                 stream_sid = data["start"]["streamSid"]
-                # FIXED: Moved greeting execution to only fire *after* stream officially starts
                 greeting_audio = await sarvam_tts_async("Haan bolo!")
                 greeting_b64 = base64.b64encode(greeting_audio).decode()
                 await websocket.send_text(json.dumps({
@@ -317,7 +327,6 @@ async def audio_stream(websocket: WebSocket, call_sid: str):
                 }))
 
             elif event == "media":
-                # If we are currently fetching an LLM response or generating audio, drop new incoming audio
                 if is_processing:
                     continue
 
@@ -334,17 +343,15 @@ async def audio_stream(websocket: WebSocket, call_sid: str):
 
                 silence_counter = silence_counter + 1 if rms < 200 else 0
 
-                # FIXED: Increased silence threshold to 75 chunks (1.5 seconds) to prevent aggressive interruptions
                 if silence_counter >= 75 and len(audio_buffer) > 50:
-                    is_processing = True 
+                    is_processing = True
                     silence_counter = 0
-                    
+
                     chunks_to_process = audio_buffer.copy()
                     audio_buffer.clear()
 
                     print(f"🎙️ Processing {len(chunks_to_process)} chunks...")
 
-                    # FIXED: Now natively awaiting async network calls instead of using executor threads
                     user_text = await sarvam_stt_async(chunks_to_process)
                     print(f"Customer: {user_text}")
 
@@ -365,13 +372,13 @@ async def audio_stream(websocket: WebSocket, call_sid: str):
                         }))
 
                     if escalate:
-                        # WhatsApp sending and hanging up can stay in thread pool because they happen at the very end
-                        await loop.run_in_executor(None, send_whatsapp_alert, call_sid, user_text)
+                        await loop.run_in_executor(
+                            None, send_whatsapp_alert, call_sid, user_text
+                        )
                         await asyncio.sleep(3)
                         await loop.run_in_executor(None, hangup_call, call_sid)
                         break
-                    
-                    # Unlock listening again once the bot finishes its response
+
                     is_processing = False
 
             elif event == "stop":
@@ -383,6 +390,7 @@ async def audio_stream(websocket: WebSocket, call_sid: str):
     finally:
         sessions.pop(call_sid, None)
 
+
 # ============================================================
 # HEALTH CHECK
 # ============================================================
@@ -390,6 +398,11 @@ async def audio_stream(websocket: WebSocket, call_sid: str):
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+# ============================================================
+# RUN
+# ============================================================
 
 if __name__ == "__main__":
     import uvicorn

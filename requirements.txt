@@ -1,7 +1,7 @@
 fastapi
 uvicorn
 anthropic
-requests
+httpx
 websockets
 twilio
 python-dotenv
