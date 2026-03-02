@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+anthropic
+requests
+websockets
+twilio
+python-dotenv
+gspread
+google-auth
+audioop-lts
