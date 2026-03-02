@@ -7,4 +7,3 @@ twilio
 python-dotenv
 gspread
 google-auth
-audioop-lts
